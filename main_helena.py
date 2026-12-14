@@ -85,19 +85,23 @@ def make_button(label):
         placeholder="یک انتخاب برای هلنا داشته باش 🌙"
     )
 
-MAIN_KEYBOARD = [
+MAIN_ROWS = [
     [make_button("🔮 شروع فال"), make_button("💗 فال جدید")],
     [make_button("🌙 راهنمای ربات"), make_button("✨ درباره هلنا")],
     [make_button("🏠 خانه")]
 ]
 
-def make_keyboard(labels, columns=2, include_main=True):
+# SplusPy expects a ReplyMarkup object from Button.build_reply,
+# not a raw list of rows.
+MAIN_KEYBOARD = Button.build_reply(*MAIN_ROWS, resize=True, one_time=False)
+
+def make_keyboard(labels, columns=4, include_main=True):
     rows = []
     for i in range(0, len(labels), columns):
         rows.append([make_button(x) for x in labels[i:i + columns]])
     if include_main:
-        rows.extend(MAIN_KEYBOARD)
-    return rows
+        rows.extend(MAIN_ROWS)
+    return Button.build_reply(*rows, resize=True, one_time=False)
 
 # -------------------- کارت‌ها، رنگ‌ها و قلب‌ها --------------------
 
@@ -122,9 +126,9 @@ HEARTS = [
     "۴. قلب ستاره ⭐", "۵. قلب دریا 🌊", "۶. قلب آتشین ❤️"
 ]
 
-CARD_KEYBOARD = make_keyboard(CARDS, columns=2)
-COLOR_KEYBOARD = make_keyboard(COLORS, columns=2)
-HEART_KEYBOARD = make_keyboard(HEARTS, columns=2)
+CARD_KEYBOARD = make_keyboard(CARDS, columns=4)
+COLOR_KEYBOARD = make_keyboard(COLORS, columns=3)
+HEART_KEYBOARD = make_keyboard(HEARTS, columns=3)
 
 CARD_LOOKUP = {x.casefold(): x for x in CARDS}
 COLOR_LOOKUP = {x.casefold(): x for x in COLORS}
@@ -232,7 +236,7 @@ async def helena_handler(client, event):
         session = user_sessions.get(chat_id)
 
         # فرمان‌های منو همیشه اولویت دارند.
-        if msg in ("/start", "شروع", "سلام", "خانه", "🏠 خانه"):
+        if msg in ("/start", "سلام", "خانه", "🏠 خانه"):
             clear_session(chat_id)
             await safe_reply(event, WELCOME, buttons=MAIN_KEYBOARD)
             return
