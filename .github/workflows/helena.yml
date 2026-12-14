@@ -1,3 +1,4 @@
+
 name: Helena Fortune Bot
 
 on:
@@ -5,6 +6,10 @@ on:
   push:
     branches:
       - main
+
+concurrency:
+  group: helena-fortune-bot
+  cancel-in-progress: true
 
 jobs:
   run-bots:
@@ -37,7 +42,10 @@ jobs:
         env:
           SOROUSH_BOT_TOKEN: ${{ secrets.SOROUSH_BOT_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        shell: bash
         run: |
+          set +e
+
           python -u main.py &
           SOROUSH_PID=$!
 
@@ -45,16 +53,22 @@ jobs:
           TELEGRAM_PID=$!
 
           echo "Both Helena adapters started."
-          wait $SOROUSH_PID &
-          WAIT_SOROUSH=$!
-          wait $TELEGRAM_PID &
-          WAIT_TELEGRAM=$!
-          wait $WAIT_SOROUSH
-          STATUS_SOROUSH=$?
-          wait $WAIT_TELEGRAM
-          STATUS_TELEGRAM=$?
+          echo "Soroush PID: $SOROUSH_PID"
+          echo "Telegram PID: $TELEGRAM_PID"
 
-          if [ "$STATUS_SOROUSH" -ne 0 ] || [ "$STATUS_TELEGRAM" -ne 0 ]; then
-            echo "One or both bots stopped with an error."
+          wait -n "$SOROUSH_PID" "$TELEGRAM_PID"
+          STATUS=$?
+
+          echo "One of the bots stopped. Cleaning up..."
+
+          kill "$SOROUSH_PID" "$TELEGRAM_PID" 2>/dev/null
+          wait "$SOROUSH_PID" 2>/dev/null
+          wait "$TELEGRAM_PID" 2>/dev/null
+
+          if [ "$STATUS" -ne 0 ]; then
+            echo "A bot stopped with an error."
             exit 1
           fi
+
+          echo "A bot stopped unexpectedly."
+          exit 1
