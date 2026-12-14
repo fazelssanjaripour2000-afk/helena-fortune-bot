@@ -91,15 +91,15 @@ def make_keyboard(labels, columns=4, include_main=True):
         rows.append([make_button(x) for x in labels[i:i + columns]])
     if include_main:
         rows.extend(MAIN_ROWS)
-    # در SplusPy سازنده روی خود Client/Robot قرار دارد، نه روی Button.
-    return bot.build_reply_markup(rows)
+    # در SplusPy 2.2.12 خود event.reply کیبورد را از لیست ردیف‌ها می‌سازد.
+    return rows
 
 MAIN_ROWS = [
     [make_button("🔮 شروع فال"), make_button("💗 فال جدید")],
     [make_button("🌙 راهنمای ربات"), make_button("✨ درباره هلنا")],
     [make_button("🏠 خانه")]
 ]
-MAIN_KEYBOARD = bot.build_reply_markup(MAIN_ROWS)
+MAIN_KEYBOARD = MAIN_ROWS
 
 # -------------------- کارت‌ها، رنگ‌ها و قلب‌ها --------------------
 
