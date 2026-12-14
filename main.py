@@ -85,19 +85,21 @@ def make_button(label):
         placeholder="یک انتخاب برای هلنا داشته باش 🌙"
     )
 
-MAIN_KEYBOARD = [
-    [make_button("🔮 شروع فال"), make_button("💗 فال جدید")],
-    [make_button("🌙 راهنمای ربات"), make_button("✨ درباره هلنا")],
-    [make_button("🏠 خانه")]
-]
-
-def make_keyboard(labels, columns=2, include_main=True):
+def make_keyboard(labels, columns=4, include_main=True):
     rows = []
     for i in range(0, len(labels), columns):
         rows.append([make_button(x) for x in labels[i:i + columns]])
     if include_main:
-        rows.extend(MAIN_KEYBOARD)
-    return rows
+        rows.extend(MAIN_ROWS)
+    # در SplusPy سازنده روی خود Client/Robot قرار دارد، نه روی Button.
+    return bot.build_reply_markup(rows)
+
+MAIN_ROWS = [
+    [make_button("🔮 شروع فال"), make_button("💗 فال جدید")],
+    [make_button("🌙 راهنمای ربات"), make_button("✨ درباره هلنا")],
+    [make_button("🏠 خانه")]
+]
+MAIN_KEYBOARD = bot.build_reply_markup(MAIN_ROWS)
 
 # -------------------- کارت‌ها، رنگ‌ها و قلب‌ها --------------------
 
@@ -122,9 +124,9 @@ HEARTS = [
     "۴. قلب ستاره ⭐", "۵. قلب دریا 🌊", "۶. قلب آتشین ❤️"
 ]
 
-CARD_KEYBOARD = make_keyboard(CARDS, columns=2)
-COLOR_KEYBOARD = make_keyboard(COLORS, columns=2)
-HEART_KEYBOARD = make_keyboard(HEARTS, columns=2)
+CARD_KEYBOARD = make_keyboard(CARDS, columns=4)
+COLOR_KEYBOARD = make_keyboard(COLORS, columns=4)
+HEART_KEYBOARD = make_keyboard(HEARTS, columns=3)
 
 CARD_LOOKUP = {x.casefold(): x for x in CARDS}
 COLOR_LOOKUP = {x.casefold(): x for x in COLORS}
@@ -191,8 +193,12 @@ async def safe_reply(event, text, buttons=None):
     if buttons is not None:
         try:
             return await event.reply(text, buttons=buttons)
-        except Exception:
-            log.exception("ارسال کیبورد ناموفق بود؛ پاسخ متنی بدون کیبورد ارسال می‌شود")
+        except Exception as exc:
+            log.exception(
+                "ارسال کیبورد ناموفق بود | keyboard_type=%s | error=%r؛ "
+                "پاسخ متنی بدون کیبورد ارسال می‌شود",
+                type(buttons).__name__, exc
+            )
     return await event.reply(text)
 
 
