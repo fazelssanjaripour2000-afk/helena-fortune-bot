@@ -22,7 +22,7 @@ from typing import Any
 from spluspy import Robot, ReplyKeyboardBuilder
 from main_fortune import get_fortune
 
-BUILD_TAG = "HELENA-FLOW-2026-12-14-V4-EMBEDDED-24-CARDS"
+BUILD_TAG = "HELENA-FLOW-2026-12-14-V5-CAPTION-PHOTO"
 
 logging.basicConfig(
     level=logging.INFO,
@@ -197,14 +197,17 @@ def event_user_id(event) -> str:
 
 
 def event_chat_id(event):
-    chat = getattr(event, "chat", None)
-    chat_id = getattr(chat, "id", None) if chat is not None else None
+    def read(obj, key):
+        if isinstance(obj, dict):
+            return obj.get(key)
+        return getattr(obj, key, None)
+
+    chat_id = read(read(event, "chat"), "id")
     if chat_id is None:
-        chat_id = getattr(event, "chat_id", None)
+        chat_id = read(event, "chat_id")
     if chat_id is None:
-        msg = getattr(event, "message", None)
-        chat_id = getattr(msg, "chat_id", None) if msg is not None else None
-    return chat_id
+        chat_id = read(read(event, "message"), "chat_id")
+    return str(chat_id) if chat_id is not None else None
 
 
 async def reply(client, event, text: str, show_menu: bool = False):
@@ -225,52 +228,39 @@ async def reply(client, event, text: str, show_menu: bool = False):
 
 
 async def send_final_card(client, event, card_number: int, caption: str):
+    """Send the selected card image with the entire fortune in that image's caption."""
     install_embedded_card_images()
-    """
-    Send exactly one image, and only after all choices are complete.
-    If the image is missing or the media API fails, send the text result
-    instead of silently losing the fortune.
-    """
+
     if not 1 <= card_number <= len(CARD_IMAGE_FILES):
-        await reply(client, event, caption, show_menu=True)
+        log.error("Invalid selected card number: %s", card_number)
         return
 
     image_path = CARDS_DIR / CARD_IMAGE_FILES[card_number - 1]
     if not image_path.is_file():
         log.error("Selected card image is missing: %s", image_path)
-        await reply(
-            client,
-            event,
-            caption + "\n\n⚠️ تصویر این کارت در پوشه‌ی cards پیدا نشد.",
-            show_menu=True,
-        )
         return
 
     chat_id = event_chat_id(event)
-    if chat_id is None:
-        log.error("Cannot determine chat_id; sending fortune as text.")
-        await reply(client, event, caption, show_menu=True)
+    if not chat_id:
+        log.error("Cannot determine chat_id; final photo was not sent.")
         return
 
     try:
-        # SplusPy Robot supports send_photo(chat_id, photo, caption=...).
+        # Keep the fortune attached to the photo; do not send it as a text message.
         await client.send_photo(
             chat_id=chat_id,
             photo=str(image_path),
             caption=caption,
-            reply_markup=MENU,
+        )
+        log.info(
+            "Final tarot photo sent successfully | card=%s | chat_id=%s",
+            card_number, chat_id
         )
     except Exception:
-        log.exception("Could not send final tarot image; falling back to text.")
-        try:
-            await client.send_photo(
-                chat_id=chat_id,
-                photo=str(image_path),
-                caption=caption,
-            )
-        except Exception:
-            log.exception("Photo retry failed; sending fortune as plain text.")
-            await reply(client, event, caption, show_menu=True)
+        log.exception(
+            "Final photo send failed | card=%s | chat_id=%s | path=%s",
+            card_number, chat_id, image_path
+        )
 
 
 def card_stage_text() -> str:
