@@ -1,0 +1,290 @@
+# -*- coding: utf-8 -*-
+"""
+HELENA Fortune Bot
+Entry point: main.py
+Requires: spluspy==2.2.12 and main_fortune.py beside this file.
+GitHub Secret: SOROUSH_BOT_TOKEN
+"""
+
+import os
+import re
+import asyncio
+import logging
+from typing import Any
+
+from spluspy import Robot, ReplyKeyboardBuilder
+from main_fortune import get_fortune
+
+BUILD_TAG = "HELENA-FLOW-2026-12-14-V2"
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+)
+log = logging.getLogger("helena")
+
+TOKEN = os.getenv("SOROUSH_BOT_TOKEN", "").strip()
+if not TOKEN:
+    raise RuntimeError(
+        "SOROUSH_BOT_TOKEN is missing. Add it in GitHub repository "
+        "Settings > Secrets and variables > Actions."
+    )
+
+bot = Robot(TOKEN)
+
+MENU_LABELS = [
+    "🔮 شروع فال",
+    "💗 فال جدید",
+    "🌙 راهنمای هلنا",
+    "✨ درباره هلنا",
+]
+
+def make_menu():
+    keyboard = ReplyKeyboardBuilder(resize_keyboard=True, is_persistent=True)
+    for label in MENU_LABELS:
+        keyboard.add_button(label)
+    keyboard.adjust(2)
+    return keyboard.as_markup()
+
+MENU = make_menu()
+
+CARDS = [
+    "ماه‌نشان", "آینه‌ی راز", "شاه‌کلید", "ققنوس سپید",
+    "باغ پنهان", "ستاره‌ی قطبی", "ساعت شنی", "پرنده‌ی زرین",
+    "دروازه‌ی مه", "چراغ دریا", "تاج بلورین", "گل نیلوفری",
+    "ماه‌گرفتگی", "رودخانه‌ی نقره‌ای", "گنجشک آبی", "قصر ابرها",
+    "شمع بنفش", "قطب‌نمای عشق", "چشمه‌ی روشن", "بادبادک طلایی",
+    "کلید زمردی", "پروانه‌ی شب", "پل رنگین‌کمان", "ستاره‌ی دنباله‌دار",
+]
+
+COLORS = [
+    "بنفش", "آبی آسمانی", "سبز زمردی", "صورتی",
+    "طلایی", "نقره‌ای", "قرمز یاقوتی", "سفید مرواریدی",
+    "فیروزه‌ای", "ارغوانی", "نارنجی کهربایی", "مشکی",
+]
+
+HEARTS = [
+    "قلب یاقوتی ❤️",
+    "قلب ماه‌نشان 💜",
+    "قلب زمردی 💚",
+    "قلب اقیانوسی 💙",
+    "قلب طلایی 💛",
+    "قلب سپید 🤍",
+]
+
+# Per-user state: {user_id: {"step": ..., selections...}}
+SESSIONS: dict[str, dict[str, Any]] = {}
+DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+
+def normalize_digits(value: str) -> str:
+    return (value or "").translate(DIGITS).strip()
+
+def extract_number(value: str):
+    match = re.search(r"(?<!\d)\d{1,2}(?!\d)", normalize_digits(value))
+    return int(match.group()) if match else None
+
+def numbered(items) -> str:
+    return "\n".join(f"{i}) {item}" for i, item in enumerate(items, 1))
+
+def event_text(event) -> str:
+    msg = getattr(event, "message", None)
+    value = getattr(msg, "message", None) if msg is not None else None
+    if value is None:
+        value = getattr(event, "text", "")
+    return str(value or "").strip()
+
+def event_user_id(event) -> str:
+    msg = getattr(event, "message", None)
+    for obj, attr in (
+        (event, "sender_id"),
+        (event, "user_id"),
+        (msg, "sender_id"),
+        (msg, "author_id"),
+        (event, "chat_id"),
+    ):
+        if obj is not None:
+            value = getattr(obj, attr, None)
+            if value is not None:
+                return str(value)
+    chat = getattr(event, "chat", None)
+    chat_id = getattr(chat, "id", None) if chat is not None else None
+    return str(chat_id if chat_id is not None else "unknown-user")
+
+async def reply(client, event, text: str, show_menu: bool = False):
+    """Reply using the event first; attach the persistent keyboard when supported."""
+    if show_menu:
+        chat = getattr(event, "chat", None)
+        chat_id = getattr(chat, "id", None) if chat is not None else None
+        if chat_id is None:
+            chat_id = getattr(event, "chat_id", None)
+        if chat_id is not None:
+            try:
+                await client.send_message(
+                    chat_id=chat_id,
+                    text=text,
+                    reply_markup=MENU,
+                )
+                return
+            except Exception:
+                log.exception("Keyboard send failed; trying a plain event reply.")
+    await event.reply(text)
+
+def card_stage_text() -> str:
+    # The complete numbered list is deliberately included in this exact first-stage message.
+    return (
+        "🕯️ **مرحله‌ی اول | انتخاب کارت**\n\n"
+        "۲۴ کارت پیش روی توست...\n"
+        "زیاد فکر نکن؛ کارتی رو انتخاب کن که اول از همه توجهت رو جلب می‌کنه. 🌙\n\n"
+        "✨ **فهرست کارت‌ها:**\n"
+        f"{numbered(CARDS)}\n\n"
+        "عدد کارت موردنظرت رو بفرست (۱ تا ۲۴)."
+    )
+
+WELCOME = (
+    "🔮 سلام! من هلنا هستم؛ راهنمای فانتزی رازهای تو. 🌙\n\n"
+    "برای شروع، دکمه‌ی «🔮 شروع فال» رو بزن."
+)
+HELP = (
+    "🌙 **راهنمای هلنا**\n\n"
+    "۱) یکی از ۲۴ کارت رو با شماره انتخاب کن.\n"
+    "۲) یکی از ۱۲ رنگ رو انتخاب کن.\n"
+    "۳) بعد از مکث ۱۰ ثانیه‌ای، یکی از ۶ قلب رو انتخاب کن.\n"
+    "۴) فال تصادفی تو نمایش داده می‌شه.\n\n"
+    "برای شروع دوباره، «💗 فال جدید» رو بزن."
+)
+ABOUT = (
+    "✨ من هلنا هستم؛ فالگیر فانتزی و بازیگوش تو.\n"
+    "با انتخاب کارت، رنگ و قلب، یک فال برات باز می‌کنم. 🕯️"
+)
+
+def is_start(text: str) -> bool:
+    t = (text or "").strip().lower()
+    return t in {
+        "🔮 شروع فال", "💗 فال جدید", "شروع فال", "فال جدید",
+        "فال", "فال بگیر", "/start", "/fortune", "start", "fortune",
+    }
+
+def start_session(user_id: str):
+    SESSIONS[user_id] = {"step": "card"}
+    return card_stage_text()
+
+@bot.on_message()
+async def handle_message(client, event):
+    text = event_text(event)
+    user_id = event_user_id(event)
+    if not text:
+        return
+
+    log.info("Incoming message | build=%s | user=%s | text=%r", BUILD_TAG, user_id, text[:100])
+
+    try:
+        low = text.lower()
+
+        if low in {"/start", "سلام", "سلام هلنا", "منو", "خانه", "منوی اصلی"}:
+            await reply(client, event, WELCOME, show_menu=True)
+            return
+
+        if "راهنما" in text:
+            await reply(client, event, HELP, show_menu=True)
+            return
+
+        if "درباره هلنا" in text:
+            await reply(client, event, ABOUT, show_menu=True)
+            return
+
+        if is_start(text):
+            await reply(client, event, start_session(user_id))
+            return
+
+        session = SESSIONS.get(user_id)
+        if session is None:
+            await reply(
+                client, event,
+                "🌙 هنوز فالی شروع نکردیم. دکمه‌ی «🔮 شروع فال» رو بزن.",
+                show_menu=True,
+            )
+            return
+
+        number = extract_number(text)
+        step = session.get("step")
+
+        if step == "card":
+            if number is None or not 1 <= number <= 24:
+                await reply(client, event, "🕯️ یک شماره از ۱ تا ۲۴ بفرست.")
+                return
+            session["card"] = CARDS[number - 1]
+            session["step"] = "color"
+            await reply(
+                client, event,
+                f"🌙 کارت **{session['card']}** انتخاب شد!\n\n"
+                "حالا یکی از ۱۲ رنگ رو انتخاب کن:\n\n"
+                f"{numbered(COLORS)}\n\n"
+                "شماره‌ای از ۱ تا ۱۲ بفرست.",
+            )
+            return
+
+        if step == "color":
+            if number is None or not 1 <= number <= 12:
+                await reply(client, event, "🎨 یک شماره از ۱ تا ۱۲ بفرست.")
+                return
+            session["color"] = COLORS[number - 1]
+            session["step"] = "waiting"
+            await reply(
+                client, event,
+                f"🎨 رنگ **{session['color']}** انتخاب شد!\n\n"
+                "🕯️ شمع‌های هلنا روشن شدن؛ ۱۰ ثانیه صبر کن...",
+            )
+            await asyncio.sleep(10)
+            if SESSIONS.get(user_id) is not session or session.get("step") != "waiting":
+                return
+            session["step"] = "heart"
+            await reply(
+                client, event,
+                "💗 **مرحله‌ی سوم | انتخاب قلب**\n\n"
+                "یکی از این ۶ قلب رو انتخاب کن:\n\n"
+                f"{numbered(HEARTS)}\n\n"
+                "شماره‌ای از ۱ تا ۶ بفرست.",
+            )
+            return
+
+        if step == "waiting":
+            await reply(client, event, "🕯️ هلنا هنوز داره قلب‌ها رو آماده می‌کنه؛ چند لحظه صبر کن.")
+            return
+
+        if step == "heart":
+            if number is None or not 1 <= number <= 6:
+                await reply(client, event, "💗 یک شماره از ۱ تا ۶ بفرست.")
+                return
+
+            session["heart"] = HEARTS[number - 1]
+            fortune = get_fortune(user_id)
+            if not fortune:
+                fortune = "ستاره‌ها فعلاً ساکتن؛ کمی بعد دوباره امتحان کن. 🌙"
+
+            result = (
+                "🔮 **فال هلنا برای تو**\n\n"
+                f"🃏 کارت: {session['card']}\n"
+                f"🎨 رنگ: {session['color']}\n"
+                f"💗 قلب: {session['heart']}\n\n"
+                "━━━━━━━━━━━━━━\n"
+                f"{fortune}\n"
+                "━━━━━━━━━━━━━━\n\n"
+                "✨ برای گرفتن فال تازه، «💗 فال جدید» رو بزن."
+            )
+            SESSIONS.pop(user_id, None)
+            await reply(client, event, result, show_menu=True)
+            return
+
+        SESSIONS.pop(user_id, None)
+        await reply(client, event, start_session(user_id))
+
+    except Exception:
+        log.exception("Message handler failed")
+        try:
+            await event.reply("⚠️ هلنا به مشکل خورد. دوباره «💗 فال جدید» رو بزن.")
+        except Exception:
+            log.exception("Could not send error message")
+
+if __name__ == "__main__":
+    log.info("Starting %s", BUILD_TAG)
+    bot.run()
