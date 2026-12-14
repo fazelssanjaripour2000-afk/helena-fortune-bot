@@ -1,4 +1,3 @@
-
 name: Helena Fortune Bot
 
 on:
@@ -24,9 +23,9 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install spluspy==2.2.12
+          pip install -r requirements.txt
 
       - name: Run Helena
         env:
           SOROUSH_BOT_TOKEN: ${{ secrets.SOROUSH_BOT_TOKEN }}
-        run: python main_helena.py
+        run: python -u main.py
