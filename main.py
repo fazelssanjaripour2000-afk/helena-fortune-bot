@@ -180,11 +180,14 @@ async def send_final_card(client, event, card_number: int, caption: str):
     if len(safe_caption) > 1000:
         safe_caption = safe_caption[:997].rstrip() + "…"
 
-    sent_message = await client.send_photo(
-        chat_id=chat_id,
-        photo=str(image_path),
-        caption=safe_caption,
-    )
+    # Robot.send_photo uses the Bot API multipart upload for file objects.
+    # Passing a local path as a string makes this client treat it as an HTTP URL.
+    with image_path.open("rb") as image_file:
+        sent_message = await client.send_photo(
+            chat_id=chat_id,
+            photo=image_file,
+            caption=safe_caption,
+        )
     if sent_message is None:
         raise RuntimeError("Photo send returned no message.")
     log.info(
