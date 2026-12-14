@@ -1,0 +1,32 @@
+
+name: Helena Fortune Bot
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - name: Get bot files
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install spluspy==2.2.12
+
+      - name: Run Helena
+        env:
+          SOROUSH_BOT_TOKEN: ${{ secrets.SOROUSH_BOT_TOKEN }}
+        run: python main_helena.py
