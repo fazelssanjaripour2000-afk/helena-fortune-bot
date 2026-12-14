@@ -7,7 +7,7 @@ on:
       - main
 
 jobs:
-  run-bot:
+  run-bots:
     runs-on: ubuntu-latest
     timeout-minutes: 350
 
@@ -25,13 +25,36 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Verify required project files
+      - name: Verify project files
         run: |
           test -f main.py
           test -f main_fortune.py
-          python -m py_compile main.py main_fortune.py
+          test -f tarot_cards.py
+          test -f main_telegram.py
+          python -m py_compile main.py main_fortune.py tarot_cards.py main_telegram.py
 
-      - name: Run Helena
+      - name: Run Soroush Plus and Telegram bots
         env:
           SOROUSH_BOT_TOKEN: ${{ secrets.SOROUSH_BOT_TOKEN }}
-        run: python -u main.py
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          python -u main.py &
+          SOROUSH_PID=$!
+
+          python -u main_telegram.py &
+          TELEGRAM_PID=$!
+
+          echo "Both Helena adapters started."
+          wait $SOROUSH_PID &
+          WAIT_SOROUSH=$!
+          wait $TELEGRAM_PID &
+          WAIT_TELEGRAM=$!
+          wait $WAIT_SOROUSH
+          STATUS_SOROUSH=$?
+          wait $WAIT_TELEGRAM
+          STATUS_TELEGRAM=$?
+
+          if [ "$STATUS_SOROUSH" -ne 0 ] || [ "$STATUS_TELEGRAM" -ne 0 ]; then
+            echo "One or both bots stopped with an error."
+            exit 1
+          fi
